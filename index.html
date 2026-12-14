@@ -345,6 +345,25 @@
                 color: #fff
             }
 
+            /* Admin button */
+            #admin-btn {
+                padding: 8px 16px;
+                border-radius: 6px;
+                font-size: 14px;
+                font-weight: 500;
+                text-decoration: none;
+                color: var(--fg);
+                background: rgba(255,255,255,.15);
+                transition: all .3s;
+                white-space: nowrap;
+                margin-left: 8px;
+            }
+
+            #admin-btn:hover {
+                background: hsl(var(--gold));
+                color: #fff;
+            }
+
             .hb {
                 display: none;
                 background: none;
@@ -1887,6 +1906,7 @@
                 </div>
                 <div style="display:flex;align-items:center;gap:12px">
                     <button id="lb" onclick="tl()">English</button>
+                    <a href="#admin" id="admin-btn">Admin</a>
                     <button class="hb" onclick="document.getElementById('nv').classList.toggle('open')">
                         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                             <line x1="3" y1="6" x2="21" y2="6"/>
