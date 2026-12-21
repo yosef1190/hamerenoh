@@ -5,8 +5,8 @@
         <meta name="viewport" content="width=device-width,initial-scale=1.0">
         <title>HNKKU EOTC Seattle</title>
         <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Ethiopic:wght@400;500;600;700&family=Cinzel:wght@400;500;600;700;800;900&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
-        <link href="./images (5).jpeg" rel="icon" type="image/png">
-       <style>
+        <link href="./images (5).jpeg" rel="icon" type="image/png"> 
+        <style>
             * {
                 margin: 0;
                 padding: 0;
@@ -3344,7 +3344,10 @@
         '<td><select data-status="' + m.id + '">' +
           ['pending','active','inactive'].map(function(s){ return '<option value="' + s + '"' + (m.status === s ? ' selected' : '') + '>' + s + '</option>'; }).join('') +
         '</select></td>' +
-        '<td class="adm-acts"><button data-edit="' + m.id + '">Edit</button><button class="adm-danger" data-del="' + m.id + '">Delete</button></td>' +
+        '<td class="adm-acts">' +
+          (m.status === 'pending' ? '<button class="adm-ok" data-approve="' + m.id + '">Approve &amp; welcome</button> ' : '') +
+          (m.status === 'active' ? '<button class="adm-gold" data-mail="' + m.id + '">' + (m.welcome_sent_at ? 'Resend email' : 'Send email') + '</button> ' : '') +
+          '<button data-edit="' + m.id + '">Edit</button><button class="adm-danger" data-del="' + m.id + '">Delete</button></td>' +
       '</tr>';
     }).join('');
   }
@@ -3354,15 +3357,48 @@
   $('rows').onclick = function(e){
     var t = e.target;
     if (t.dataset.edit) openEdit(t.dataset.edit);
+    if (t.dataset.approve) approveMember(t.dataset.approve);
+    if (t.dataset.mail) mailMember(t.dataset.mail);
     if (t.dataset.del) del(t.dataset.del);
   };
   $('rows').onchange = async function(e){
     var id = e.target.dataset.status; if (!id) return;
+    var m0 = find(id);
+    if (e.target.value === 'active' && m0 && m0.status === 'pending') { await approveMember(id); render(); return; }
     var r = await db.from('members').update({ status: e.target.value }).eq('id', id);
     if (r.error){ $('appErr').textContent = 'Update failed: ' + r.error.message; load(); return; }
     members.forEach(function(m){ if (String(m.id) === String(id)) m.status = e.target.value; });
     render();
   };
+
+  function note(text, ok){ var e = $('appErr'); e.textContent = text; e.className = 'adm-err' + (ok ? ' adm-ok-msg' : ''); if (text.indexOf('Sending') !== 0) alert(text); }
+  var sending = {};
+  async function approveMember(id){
+    var m = find(id); if (!m || sending[id]) return;
+    if (!confirm('Approve ' + m.full_name + ' and send a welcome email to ' + m.email + '?')) return;
+    var r = await db.from('members').update({ status: 'active' }).eq('id', id).select('id');
+    if (r.error || !r.data.length){ note('Could not approve: ' + (r.error ? r.error.message : 'not allowed')); return; }
+    m.status = 'active'; render();
+    if (!m.welcome_sent_at) await sendWelcome(m);
+  }
+  async function mailMember(id){
+    var m = find(id); if (!m || sending[id]) return;
+    if (confirm('Send the welcome email to ' + m.email + '?')) await sendWelcome(m);
+  }
+  async function sendWelcome(m){
+    sending[m.id] = true; note('Sending the welcome email…', true);
+    try {
+      var r = await db.functions.invoke('smooth-worker', { body: { member_id: m.id } });
+      if (r.error) throw r.error;
+      m.welcome_sent_at = r.data.sent_at; render();
+      note('Welcome email sent to ' + m.email + '.', true);
+    } catch (e) {
+      var why = e.message;
+      try { var j = await e.context.json(); why = j.error || j.message || why; } catch (_) {}
+      note('Approved, but the welcome email was NOT sent: ' + why + '. Use "Send email" to try again.');
+    }
+    sending[m.id] = false;
+  }
 
   function find(id){ return members.filter(function(m){ return String(m.id) === String(id); })[0]; }
   function openEdit(id){
