@@ -2406,8 +2406,8 @@
                             <div class="df-amt"><b>$</b><input type="number" id="df-amount" required min="1" max="100000" step="0.01" inputmode="decimal"></div>
                         </div>
                         <div class="df-f">
-                            <label class="font-ethiopic" for="df-file" data-am="የክፍያ ስክሪንሻት" data-en="Payment Screenshot">የክፍያ ስክሪንሻት</label>
-                            <input type="file" id="df-file" required accept="image/png,image/jpeg,image/webp">
+                            <label class="font-ethiopic" for="df-file" data-am="የክፍያ ስክሪንሻት (አማራጭ)" data-en="Payment Screenshot (optional)">የክፍያ ስክሪንሻት (አማራጭ)</label>
+                            <input type="file" id="df-file" accept="image/png,image/jpeg,image/webp">
                             <span class="df-hint font-ethiopic" data-am="PNG፣ JPG ወይም WEBP · ከ5 ሜባ ያነሰ" data-en="PNG, JPG or WEBP · under 5 MB">PNG፣ JPG ወይም WEBP · ከ5 ሜባ ያነሰ</span>
                             <img id="df-prev" alt="">
                         </div>
@@ -3122,7 +3122,7 @@
 #donate,#contact{position:relative}
 #donate>.si,#contact>.si{position:relative;z-index:1}
 @media(max-width:560px){.photo-banner{border-radius:16px;margin-bottom:20px}}
-@media(max-width:700px){.hero-bg{background-position:56% 40%}}
+@media(max-width:700px){.hero-bg{background-position:25% 45%}}
 </style>
 
 <style>
@@ -3538,12 +3538,12 @@
     var amount = Math.round(parseFloat(document.getElementById('df-amount').value) * 100) / 100;
     var note = document.getElementById('df-note').value.trim();
     var file = fileIn.files[0];
-    if (!name || !email || !(amount > 0) || !file) { say(T('እባክዎ ሁሉንም አስፈላጊ መስኮች ይሙሉ።', 'Please fill in all required fields.'), true); return; }
+    if (!name || !email || !(amount > 0)) { say(T('እባክዎ ሁሉንም አስፈላጊ መስኮች ይሙሉ።', 'Please fill in all required fields.'), true); return; }
     if (!baseUrl() || !apiKey()) { say(T('ማስገባት አልተቻለም። እባክዎ እንደገና ይሞክሩ።', 'Could not submit. Please try again.'), true); return; }
 
     btn.disabled = true; btn.style.opacity = '.65';
     say(T('በመላክ ላይ…', 'Submitting…'));
-    prepare(file).then(upload).then(function (path) {
+    (file ? prepare(file).then(upload) : Promise.resolve(null)).then(function (path) {
       return save({ full_name: name, email: email, amount: amount, note: note || null, screenshot_path: path });
     }).then(function () {
       say('');
@@ -3627,13 +3627,14 @@
       if (d.status === 'pending') acts = btn('approve', d.id, 'Approve &amp; thank', 'adm-ok', dis) + btn('reject', d.id, 'Reject', 'adm-danger', dis);
       else if (d.status === 'rejected') acts = btn('approve', d.id, 'Approve &amp; thank', 'adm-ok', dis);
       else acts = btn('resend', d.id, d.thank_you_sent_at ? 'Resend email' : 'Send email', 'adm-gold', dis);
+      acts += btn('remove', d.id, 'Remove', 'adm-danger', dis);
       var thanks = d.status !== 'approved' ? '—' : (d.thank_you_sent_at ? '✓ ' + esc(when(d.thank_you_sent_at)) : 'Not sent yet');
       return '<tr>' +
         '<td>' + esc(when(d.created_at)) + '</td>' +
         '<td>' + esc(d.full_name) + (d.note ? '<div class="adm-sub" style="white-space:normal;max-width:240px">' + esc(d.note) + '</div>' : '') + '</td>' +
         '<td>' + esc(d.email) + '</td>' +
         '<td><b>' + esc(money(d.amount)) + '</b></td>' +
-        '<td><button class="adm-ghost" data-act="shot" data-id="' + esc(d.id) + '">View</button></td>' +
+        '<td>' + (d.screenshot_path ? '<button class="adm-ghost" data-act="shot" data-id="' + esc(d.id) + '">View</button>' : '<span class="adm-sub">—</span>') + '</td>' +
         '<td><span class="adm-pill ' + esc(d.status) + '">' + esc(d.status) + '</span></td>' +
         '<td>' + thanks + '</td>' +
         '<td class="adm-acts">' + acts + '</td></tr>';
@@ -3648,10 +3649,12 @@
     if (t.dataset.act === 'approve') approve(id);
     if (t.dataset.act === 'reject') reject(id);
     if (t.dataset.act === 'resend') resend(id);
+    if (t.dataset.act === 'remove') removeDonation(id);
   };
 
   async function viewShot(id) {
     var d = find(id); if (!d) return;
+    if (!d.screenshot_path) { msg('No screenshot was uploaded for this donation.', true); return; }
     msg('');
     var r = await db().storage.from(BUCKET).createSignedUrl(d.screenshot_path, 3600);
     if (r.error || !r.data) { msg('Could not open the screenshot: ' + (r.error ? r.error.message : 'unknown error')); return; }
@@ -3695,6 +3698,25 @@
     msg('Sending the thank-you email…', true); render();
     await sendThanks(d);
     busy[id] = false; render();
+  }
+
+  async function removeDonation(id) {
+    var d = find(id); if (!d || busy[id]) return;
+    if (!confirm('Permanently remove the donation from ' + d.full_name + ' (' + money(d.amount) + ')? This cannot be undone.')) return;
+    busy[id] = true; msg(''); render();
+    try {
+      if (d.screenshot_path) {
+        try { await db().storage.from(BUCKET).remove([d.screenshot_path]); } catch (_) {}
+      }
+      var r = await db().from('donations').delete().eq('id', d.id);
+      if (r.error) throw r.error;
+      rows = rows.filter(function (x) { return String(x.id) !== String(id); });
+      busy[id] = false; render();
+      msg('Donation removed.', true);
+    } catch (e) {
+      busy[id] = false; render();
+      msg('Could not remove: ' + (e.message || e));
+    }
   }
 
   // Asks the "send-thank-you" Supabase function to email the donor from the church Gmail.
